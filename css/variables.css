@@ -1,0 +1,129 @@
+/* ========================================
+   SMART PG FINDER - Design Tokens
+   ======================================== */
+
+:root {
+  /* ---- Primary Palette ---- */
+  --clr-bg-primary: #0f1724;
+  --clr-bg-secondary: #1a2332;
+  --clr-bg-tertiary: #243044;
+  --clr-bg-card: #1e2a3a;
+  --clr-bg-card-hover: #263548;
+  --clr-bg-input: #1a2535;
+  --clr-bg-overlay: rgba(15, 23, 36, 0.85);
+
+  /* ---- Accent Colors ---- */
+  --clr-accent: #00d4aa;
+  --clr-accent-hover: #00eabc;
+  --clr-accent-glow: rgba(0, 212, 170, 0.25);
+  --clr-accent-soft: rgba(0, 212, 170, 0.1);
+  --clr-secondary: #6c63ff;
+  --clr-secondary-hover: #7f78ff;
+  --clr-secondary-glow: rgba(108, 99, 255, 0.25);
+  --clr-amber: #ffb347;
+  --clr-amber-glow: rgba(255, 179, 71, 0.25);
+
+  /* ---- Text Colors ---- */
+  --clr-text-primary: #e8ecf1;
+  --clr-text-secondary: #a0aec0;
+  --clr-text-muted: #6b7a90;
+  --clr-text-inverse: #0f1724;
+
+  /* ---- Status Colors ---- */
+  --clr-success: #34d399;
+  --clr-success-bg: rgba(52, 211, 153, 0.12);
+  --clr-warning: #fbbf24;
+  --clr-warning-bg: rgba(251, 191, 36, 0.12);
+  --clr-danger: #f87171;
+  --clr-danger-bg: rgba(248, 113, 113, 0.12);
+  --clr-info: #60a5fa;
+  --clr-info-bg: rgba(96, 165, 250, 0.12);
+
+  /* ---- Flood Zone Colors ---- */
+  --clr-flood-safe: #34d399;
+  --clr-flood-moderate: #fbbf24;
+  --clr-flood-high: #f87171;
+
+  /* ---- Borders ---- */
+  --clr-border: rgba(255, 255, 255, 0.06);
+  --clr-border-hover: rgba(255, 255, 255, 0.12);
+  --clr-border-accent: rgba(0, 212, 170, 0.3);
+
+  /* ---- Glassmorphism ---- */
+  --glass-bg: rgba(30, 42, 58, 0.6);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-blur: 16px;
+  --glass-bg-strong: rgba(30, 42, 58, 0.85);
+
+  /* ---- Shadows ---- */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --shadow-xl: 0 12px 48px rgba(0, 0, 0, 0.45);
+  --shadow-glow-accent: 0 0 20px rgba(0, 212, 170, 0.2);
+  --shadow-glow-secondary: 0 0 20px rgba(108, 99, 255, 0.2);
+
+  /* ---- Typography ---- */
+  --font-primary: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Outfit', 'Inter', sans-serif;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-base: 1rem;
+  --fs-md: 1.125rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.5rem;
+  --fs-2xl: 2rem;
+  --fs-3xl: 2.5rem;
+  --fs-4xl: 3.25rem;
+  --fw-normal: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --fw-extrabold: 800;
+  --lh-tight: 1.2;
+  --lh-normal: 1.5;
+  --lh-relaxed: 1.7;
+
+  /* ---- Spacing ---- */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.25rem;
+  --sp-6: 1.5rem;
+  --sp-8: 2rem;
+  --sp-10: 2.5rem;
+  --sp-12: 3rem;
+  --sp-16: 4rem;
+  --sp-20: 5rem;
+  --sp-24: 6rem;
+
+  /* ---- Border Radius ---- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
+
+  /* ---- Transitions ---- */
+  --transition-fast: 150ms ease;
+  --transition-base: 250ms ease;
+  --transition-slow: 400ms ease;
+  --transition-spring: 350ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* ---- Layout ---- */
+  --navbar-height: 64px;
+  --sidebar-width: 260px;
+  --sidebar-collapsed: 72px;
+  --content-max-width: 1280px;
+  --content-narrow: 800px;
+
+  /* ---- Z-Index ---- */
+  --z-base: 1;
+  --z-dropdown: 100;
+  --z-sidebar: 200;
+  --z-navbar: 300;
+  --z-modal-backdrop: 400;
+  --z-modal: 500;
+  --z-toast: 600;
+}

@@ -1,0 +1,159 @@
+// ========================================
+// SMART PG FINDER - Pages Part 2
+// Search, PG Detail, Compare
+// ========================================
+
+// ---------- SEARCH PAGE ----------
+let searchAllPGs = [], searchFilteredPGs = [];
+
+function renderSearchResults() {
+    const sortBy = document.getElementById('sort-by')?.value || 'score';
+    let sorted = [...searchFilteredPGs];
+    if (sortBy === 'rent-low') sorted.sort((a, b) => a.rent - b.rent);
+    else if (sortBy === 'rent-high') sorted.sort((a, b) => b.rent - a.rent);
+    else if (sortBy === 'rating') sorted.sort((a, b) => (b.averageRating || 0) - (a.averageRating || 0));
+    const rc = document.getElementById('results-count');
+    if (rc) rc.textContent = sorted.length + ' PGs found';
+    const c = document.getElementById('pg-results');
+    if (!c) return;
+    if (!sorted.length) { c.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><i class="fas fa-search empty-state-icon"></i><h3 class="empty-state-title">No PGs Found</h3><p class="empty-state-text">Try adjusting your filters.</p></div>'; return; }
+    c.innerHTML = sorted.map(pg => pgCard(pg)).join('');
+}
+
+function applySearchFilters() {
+    const maxB = parseInt(document.getElementById('filter-budget')?.value || 15000);
+    const area = document.getElementById('filter-area')?.value || '';
+    const gender = document.getElementById('filter-gender')?.value || '';
+    const fs = document.getElementById('filter-flood-safe')?.checked;
+    const cctv = document.getElementById('filter-cctv')?.checked;
+    const guard = document.getElementById('filter-guard')?.checked;
+    const wifi = document.getElementById('filter-wifi')?.checked;
+    const ac = document.getElementById('filter-ac')?.checked;
+    const food = document.getElementById('filter-food')?.checked;
+    const power = document.getElementById('filter-power')?.checked;
+    const water = document.getElementById('filter-water')?.checked;
+
+    searchFilteredPGs = searchAllPGs.filter(pg => {
+        if (pg.rent > maxB) return false;
+        if (area && pg.area !== area) return false;
+        if (gender && pg.genderAllowed !== gender) return false;
+        if (fs && pg.floodZone !== 'safe') return false;
+        if (cctv && !pg.facilities?.cctv) return false;
+        if (guard && !pg.facilities?.securityGuard) return false;
+        if (wifi && !pg.facilities?.wifi) return false;
+        if (ac && !pg.facilities?.ac) return false;
+        if (food && !pg.facilities?.food) return false;
+        if (power && !pg.facilities?.powerBackup) return false;
+        if (water && !pg.facilities?.waterSupply) return false;
+        return true;
+    });
+    searchFilteredPGs = Scoring.rankPGs(searchFilteredPGs, { maxBudget: maxB });
+    renderSearchResults();
+}
+
+const SearchPage = {
+    render() {
+        const cl = JSON.parse(localStorage.getItem('compareList') || '[]');
+        return `<div class="page-container"><div class="page-header animate-fade-in"><h1 class="page-title"><i class="fas fa-search" style="color:var(--clr-accent)"></i> Find Your PG</h1><p class="page-subtitle">Use smart filters to discover the perfect PG in Chennai.</p></div>
+      <div class="search-layout"><aside class="filter-sidebar card animate-slide-left"><h4 style="margin-bottom:var(--sp-5)"><i class="fas fa-sliders-h" style="color:var(--clr-accent)"></i> Filters</h4>
+      <div class="filter-section"><div class="filter-section-title"><i class="fas fa-rupee-sign"></i> Budget</div><input type="range" id="filter-budget" class="range-slider" min="3000" max="25000" step="500" value="15000"><div class="range-values"><span>₹3K</span><span id="budget-val">₹15,000</span><span>₹25K</span></div></div>
+      <div class="filter-section"><div class="filter-section-title"><i class="fas fa-map"></i> Area</div><select id="filter-area" class="form-select"><option value="">All Areas</option>${AREAS.map(a => `<option value="${a}">${a}</option>`).join('')}</select></div>
+      <div class="filter-section"><div class="filter-section-title"><i class="fas fa-venus-mars"></i> Gender</div><select id="filter-gender" class="form-select"><option value="">Any</option><option value="male">Male</option><option value="female">Female</option><option value="unisex">Unisex</option></select></div>
+      <div class="divider"></div>
+      <div class="filter-section"><div class="filter-section-title"><i class="fas fa-shield-alt"></i> Safety</div><label class="form-check"><input type="checkbox" id="filter-flood-safe"> Flood-safe only</label><label class="form-check"><input type="checkbox" id="filter-cctv"> CCTV</label><label class="form-check"><input type="checkbox" id="filter-guard"> Security guard</label></div>
+      <div class="divider"></div>
+      <div class="filter-section"><div class="filter-section-title"><i class="fas fa-concierge-bell"></i> Facilities</div><label class="form-check"><input type="checkbox" id="filter-wifi"> WiFi</label><label class="form-check"><input type="checkbox" id="filter-ac"> AC</label><label class="form-check"><input type="checkbox" id="filter-food"> Food</label><label class="form-check"><input type="checkbox" id="filter-power"> Power backup</label><label class="form-check"><input type="checkbox" id="filter-water"> Water supply</label></div>
+      <button class="btn btn-primary w-full" style="margin-top:var(--sp-4)" onclick="applySearchFilters()"><i class="fas fa-filter"></i> Apply</button>
+      <button class="btn btn-ghost w-full" style="margin-top:var(--sp-2)" onclick="document.getElementById('filter-budget').value=15000;document.getElementById('budget-val').textContent='₹15,000';document.getElementById('filter-area').value='';document.getElementById('filter-gender').value='';document.querySelectorAll('.filter-sidebar input[type=checkbox]').forEach(c=>c.checked=false);applySearchFilters()">Clear</button>
+      </aside>
+      <div class="search-results"><div class="results-header"><span class="results-count" id="results-count">Loading...</span><div class="flex gap-3 items-center"><select id="sort-by" class="form-select" style="width:auto" onchange="renderSearchResults()"><option value="score">Score</option><option value="rent-low">Rent ↑</option><option value="rent-high">Rent ↓</option><option value="rating">Rating</option></select><a href="#/compare" class="btn btn-outline btn-sm"><i class="fas fa-balance-scale"></i> Compare (<span id="compare-count">${cl.length}</span>)</a></div></div>
+      <div id="pg-results" class="results-grid"><div class="empty-state"><div class="spinner"></div></div></div></div></div></div>`;
+    },
+    async afterRender() {
+        try { searchAllPGs = await DB.getVerifiedPGs(); } catch (e) { searchAllPGs = []; }
+        document.getElementById('filter-budget')?.addEventListener('input', e => { document.getElementById('budget-val').textContent = '₹' + parseInt(e.target.value).toLocaleString(); });
+        applySearchFilters();
+    }
+};
+
+// ---------- PG DETAIL PAGE ----------
+const PGDetailPage = {
+    render() { return `<div class="page-container"><div class="empty-state"><div class="spinner"></div><p class="empty-state-text">Loading...</p></div></div>`; },
+    async afterRender(params) {
+        const pgId = params.id; if (!pgId) return;
+        try {
+            const pg = await DB.get('pgs', pgId); if (!pg) { document.getElementById('app').innerHTML = '<div class="page-container"><div class="empty-state"><h3>PG Not Found</h3><a href="#/search" class="btn btn-primary">Back</a></div></div>'; return; }
+            const revs = await DB.getPGReviews(pgId); const sc = Scoring.calculateScore(pg); const scC = Scoring.getScoreClass(sc.total); const u = Auth.getCurrentUser();
+            const scoreBar = (l, v) => `<div style="margin-bottom:var(--sp-3)"><div class="flex justify-between" style="font-size:var(--fs-sm);margin-bottom:4px"><span>${l}</span><span style="color:var(--clr-accent)">${v}%</span></div><div class="progress-bar"><div class="progress-bar-fill" style="width:${v}%"></div></div></div>`;
+            const distItem = (l, ic, d) => `<div class="detail-info-item"><div class="detail-info-label"><i class="fas ${ic}" style="margin-right:4px"></i>${l}</div><div class="detail-info-value">${d !== undefined && d !== null ? d + ' km' : 'N/A'}</div></div>`;
+
+            document.getElementById('app').innerHTML = `<div class="page-container animate-fade-in">
+        <a href="#/search" class="btn btn-ghost" style="margin-bottom:var(--sp-4)"><i class="fas fa-arrow-left"></i> Back</a>
+        <div class="detail-layout"><div class="detail-main">
+        <div class="detail-hero"><i class="fas fa-building"></i></div>
+        <div class="flex items-center justify-between flex-wrap gap-4" style="margin-bottom:var(--sp-6)"><div><h1 style="font-size:var(--fs-2xl);margin-bottom:var(--sp-1)">${pg.name}</h1><p style="color:var(--clr-text-muted)"><i class="fas fa-map-marker-alt"></i> ${pg.address || pg.area}</p></div><div class="flex items-center gap-4"><div class="score-circle ${scC}" style="width:56px;height:56px;font-size:var(--fs-lg)">${sc.total}</div><div><div style="font-weight:var(--fw-bold);font-size:var(--fs-xl);color:var(--clr-accent)">₹${(pg.rent || 0).toLocaleString()}</div><div style="font-size:var(--fs-xs);color:var(--clr-text-muted)">per month</div></div></div></div>
+        <div class="detail-info-grid">
+          <div class="detail-info-item"><div class="detail-info-label">Gender</div><div class="detail-info-value">${pg.genderAllowed || 'Unisex'}</div></div>
+          <div class="detail-info-item"><div class="detail-info-label">Flood Zone</div><div class="detail-info-value"><span class="badge ${floodBadge(pg.floodZone)}">${pg.floodZone || 'Unknown'}</span></div></div>
+          <div class="detail-info-item"><div class="detail-info-label">Rating</div><div class="detail-info-value">${stars(pg.averageRating || 0)} (${pg.reviewCount || 0})</div></div>
+          <div class="detail-info-item"><div class="detail-info-label">Available</div><div class="detail-info-value"><span class="badge ${pg.availability ? 'badge-success' : 'badge-danger'}">${pg.availability ? 'Yes' : 'Full'}</span></div></div>
+        </div>
+        <div class="card" style="margin-bottom:var(--sp-6)"><h4 style="margin-bottom:var(--sp-4)"><i class="fas fa-shield-alt" style="color:var(--clr-accent)"></i> Safety & Facilities</h4><div class="flex flex-wrap gap-3">${featureTag('CCTV', 'fa-video', pg.facilities?.cctv)}${featureTag('Guard', 'fa-user-shield', pg.facilities?.securityGuard)}${featureTag('Power', 'fa-bolt', pg.facilities?.powerBackup)}${featureTag('Water', 'fa-tint', pg.facilities?.waterSupply)}${featureTag('WiFi', 'fa-wifi', pg.facilities?.wifi)}${featureTag('AC', 'fa-snowflake', pg.facilities?.ac)}${featureTag('Food', 'fa-utensils', pg.facilities?.food)}${featureTag('Laundry', 'fa-tshirt', pg.facilities?.laundry)}</div></div>
+        <div class="card" style="margin-bottom:var(--sp-6)"><h4 style="margin-bottom:var(--sp-4)"><i class="fas fa-route" style="color:var(--clr-secondary)"></i> Nearby Services</h4><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--sp-3)">${distItem('Hospital', 'fa-hospital', pg.distances?.hospital)}${distItem('Grocery', 'fa-shopping-basket', pg.distances?.grocery)}${distItem('Bus Stop', 'fa-bus', pg.distances?.busStop)}${distItem('Metro', 'fa-train', pg.distances?.metro)}${distItem('Police', 'fa-shield-alt', pg.distances?.police)}${distItem('Petrol', 'fa-gas-pump', pg.distances?.petrol)}</div></div>
+        <div class="card" style="margin-bottom:var(--sp-6)"><h4 style="margin-bottom:var(--sp-4)"><i class="fas fa-chart-bar" style="color:var(--clr-amber)"></i> Score Breakdown</h4>${scoreBar('Budget Fit', sc.breakdown.budget)}${scoreBar('Flood Safety', sc.breakdown.floodSafety)}${scoreBar('Safety', sc.breakdown.safety)}${scoreBar('Transport', sc.breakdown.transport)}${scoreBar('Services', sc.breakdown.services)}${scoreBar('Reviews', sc.breakdown.reviews)}</div>
+        <div class="card"><h4 style="margin-bottom:var(--sp-4)"><i class="fas fa-star" style="color:var(--clr-amber)"></i> Reviews (${revs.length})</h4>
+        ${u && u.role === 'student' ? `<div class="card-glass" style="margin-bottom:var(--sp-5);padding:var(--sp-4)"><div class="rating-input" id="rev-stars">${[1, 2, 3, 4, 5].map(i => `<i class="fas fa-star" data-val="${i}" onclick="handleStarClick(this)"></i>`).join('')}</div><textarea id="rev-text" class="form-textarea" placeholder="Your review..." rows="2" style="margin:var(--sp-3) 0"></textarea><button class="btn btn-primary btn-sm" id="submit-rev"><i class="fas fa-paper-plane"></i> Submit</button></div>` : ''}
+        ${revs.length === 0 ? '<p style="color:var(--clr-text-muted);font-size:var(--fs-sm)">No reviews yet.</p>' : revs.map(r => `<div class="review-card"><div class="review-header"><div class="avatar">${(r.userName || 'U')[0]}</div><div><div class="review-author">${r.userName || 'Anonymous'}</div><div class="review-date">${stars(r.rating || 0)}</div></div></div><p class="review-text">${r.comment || ''}</p></div>`).join('')}
+        </div></div>
+        <aside class="detail-sidebar"><div class="card-glass" style="padding:var(--sp-6)"><h4 style="margin-bottom:var(--sp-4)">Actions</h4>
+        ${u && u.role === 'student' ? `<button class="btn btn-primary w-full" id="book-btn" style="margin-bottom:var(--sp-3)" ${!pg.availability ? 'disabled' : ''}><i class="fas fa-calendar-plus"></i> Request Booking</button>` : ''}
+        <button class="btn btn-outline w-full" style="margin-bottom:var(--sp-3)" onclick="addToCompare('${pgId}')"><i class="fas fa-plus-circle"></i> Add to Compare</button>
+        <a href="#/search" class="btn btn-ghost w-full"><i class="fas fa-arrow-left"></i> Back to Search</a></div></aside></div></div>`;
+
+            // Booking handler
+            const bb = document.getElementById('book-btn');
+            if (bb) bb.addEventListener('click', async () => { if (!u) { window.location.hash = '#/login'; return; } bb.disabled = true; bb.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Requesting...'; try { await DB.createBooking({ studentId: u.uid, studentName: u.name, pgId, pgName: pg.name, ownerId: pg.ownerId }); showToast('Booking requested!', 'success'); bb.innerHTML = '<i class="fas fa-check"></i> Requested'; } catch (e) { showToast('Failed', 'error'); bb.disabled = false; bb.innerHTML = '<i class="fas fa-calendar-plus"></i> Request Booking'; } });
+            // Review handler
+            const sr = document.getElementById('submit-rev');
+            if (sr) sr.addEventListener('click', async () => { const r = window._selRating || 0; if (!r) { showToast('Select a rating', 'warning'); return; } try { await DB.addReview({ pgId, userId: u.uid, userName: u.name, rating: r, comment: document.getElementById('rev-text').value.trim() }); showToast('Review submitted!', 'success'); window.location.hash = `#/pg/${pgId}`; } catch (e) { showToast('Failed', 'error'); } });
+        } catch (e) { document.getElementById('app').innerHTML = `<div class="page-container"><div class="empty-state"><h3>Error</h3><p>${e.message}</p></div></div>`; }
+    }
+};
+
+window._selRating = 0;
+function handleStarClick(el) {
+    window._selRating = parseInt(el.dataset.val);
+    document.querySelectorAll('#rev-stars i').forEach((s, i) => { s.classList.toggle('active', i < window._selRating); });
+}
+function addToCompare(id) {
+    let cl = JSON.parse(localStorage.getItem('compareList') || '[]');
+    if (cl.includes(id)) { showToast('Already in compare', 'info'); return; }
+    if (cl.length >= 3) { showToast('Max 3 PGs', 'warning'); return; }
+    cl.push(id); localStorage.setItem('compareList', JSON.stringify(cl)); showToast('Added to compare!', 'success');
+}
+
+// ---------- COMPARE PAGE ----------
+const ComparePage = {
+    render() { return `<div class="page-container animate-fade-in"><div class="page-header"><h1 class="page-title"><i class="fas fa-balance-scale" style="color:var(--clr-secondary)"></i> Compare PGs</h1></div><div id="cmp-content"><div class="empty-state"><div class="spinner"></div></div></div></div>`; },
+    async afterRender() {
+        const ids = JSON.parse(localStorage.getItem('compareList') || '[]'); const c = document.getElementById('cmp-content');
+        if (!ids.length) { c.innerHTML = `<div class="empty-state"><i class="fas fa-balance-scale empty-state-icon"></i><h3 class="empty-state-title">No PGs to Compare</h3><p class="empty-state-text">Add PGs from search page.</p><a href="#/search" class="btn btn-primary">Browse PGs</a></div>`; return; }
+        try {
+            const pgs = []; for (const id of ids) { const pg = await DB.get('pgs', id); if (pg) { pg.score = Scoring.calculateScore(pg); pgs.push(pg); } }
+            if (!pgs.length) { c.innerHTML = '<p>Could not load data.</p>'; return; }
+            const rows = [
+                { l: 'Rent', k: p => '₹' + (p.rent || 0).toLocaleString() }, { l: 'Score', k: p => p.score.total + '/100' },
+                { l: 'Flood Zone', k: p => `<span class="badge ${floodBadge(p.floodZone)}">${p.floodZone || 'N/A'}</span>` },
+                { l: 'Gender', k: p => p.genderAllowed || 'Unisex' }, { l: 'CCTV', k: p => p.facilities?.cctv ? '✅' : '❌' },
+                { l: 'Guard', k: p => p.facilities?.securityGuard ? '✅' : '❌' }, { l: 'Power', k: p => p.facilities?.powerBackup ? '✅' : '❌' },
+                { l: 'Water', k: p => p.facilities?.waterSupply ? '✅' : '❌' }, { l: 'WiFi', k: p => p.facilities?.wifi ? '✅' : '❌' },
+                { l: 'AC', k: p => p.facilities?.ac ? '✅' : '❌' }, { l: 'Food', k: p => p.facilities?.food ? '✅' : '❌' },
+                { l: 'Hospital', k: p => p.distances?.hospital ? p.distances.hospital + ' km' : 'N/A' },
+                { l: 'Bus Stop', k: p => p.distances?.busStop ? p.distances.busStop + ' km' : 'N/A' },
+                { l: 'Rating', k: p => (p.averageRating || 0).toFixed(1) + ' ⭐' }, { l: 'Available', k: p => p.availability ? '✅' : '❌' }
+            ];
+            c.innerHTML = `<div style="overflow-x:auto"><table class="compare-table"><thead><tr><th>Feature</th>${pgs.map(p => `<th><strong>${p.name}</strong><br><span style="font-size:var(--fs-xs);color:var(--clr-text-muted)">${p.area}</span></th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td style="font-weight:var(--fw-medium)">${r.l}</td>${pgs.map(p => `<td>${r.k(p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div style="margin-top:var(--sp-6);display:flex;gap:var(--sp-3)"><button class="btn btn-danger" onclick="localStorage.setItem('compareList','[]');ComparePage.afterRender()"><i class="fas fa-trash"></i> Clear</button><a href="#/search" class="btn btn-outline"><i class="fas fa-search"></i> Back</a></div>`;
+        } catch (e) { c.innerHTML = '<p>Error loading data.</p>'; }
+    }
+};

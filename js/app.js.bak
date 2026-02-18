@@ -1,0 +1,309 @@
+// ========================================
+// SMART PG FINDER - Core Application
+// ========================================
+
+// ---------- Firebase Config ----------
+const firebaseConfig = {
+    apiKey: "AIzaSyDemoKeyReplaceMeWithYourKey",
+    authDomain: "smart-pg-finder.firebaseapp.com",
+    projectId: "smart-pg-finder",
+    storageBucket: "smart-pg-finder.appspot.com",
+    messagingSenderId: "123456789",
+    appId: "1:123456789:web:abcdef123456"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+// ---------- Toast System ----------
+function showToast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    const icons = { success: 'fa-check-circle', error: 'fa-exclamation-circle', warning: 'fa-exclamation-triangle', info: 'fa-info-circle' };
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.innerHTML = `<i class="fas ${icons[type] || icons.info} toast-icon"></i><span class="toast-message">${message}</span><button class="toast-close" onclick="this.parentElement.remove()"><i class="fas fa-times"></i></button>`;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 4000);
+}
+
+// ---------- DB Helpers ----------
+const DB = {
+    async add(col, data) {
+        data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+        data.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+        const ref = await db.collection(col).add(data);
+        return ref.id;
+    },
+    async get(col, id) {
+        const doc = await db.collection(col).doc(id).get();
+        return doc.exists ? { id: doc.id, ...doc.data() } : null;
+    },
+    async getAll(col, filters = []) {
+        let q = db.collection(col);
+        filters.forEach(([f, op, v]) => { q = q.where(f, op, v); });
+        const snap = await q.get();
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    },
+    async update(col, id, data) {
+        data.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+        await db.collection(col).doc(id).update(data);
+    },
+    async delete(col, id) { await db.collection(col).doc(id).delete(); },
+    async set(col, id, data) {
+        data.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+        await db.collection(col).doc(id).set(data, { merge: true });
+    },
+    // Domain helpers
+    async createUser(uid, d) { return this.set('users', uid, { ...d, createdAt: firebase.firestore.FieldValue.serverTimestamp() }); },
+    async getUser(uid) { return this.get('users', uid); },
+    async addPG(d) { d.verified = false; d.averageRating = 0; d.reviewCount = 0; return this.add('pgs', d); },
+    async getOwnerPGs(oid) { return this.getAll('pgs', [['ownerId', '==', oid]]); },
+    async getVerifiedPGs() { return this.getAll('pgs', [['verified', '==', true]]); },
+    async getUnverifiedPGs() { return this.getAll('pgs', [['verified', '==', false]]); },
+    async createBooking(d) { d.status = 'pending'; return this.add('bookings', d); },
+    async getStudentBookings(sid) { return this.getAll('bookings', [['studentId', '==', sid]]); },
+    async getOwnerBookings(oid) { return this.getAll('bookings', [['ownerId', '==', oid]]); },
+    async addReview(d) {
+        const rid = await this.add('reviews', d);
+        const revs = await this.getAll('reviews', [['pgId', '==', d.pgId]]);
+        const avg = revs.reduce((s, r) => s + (r.rating || 0), 0) / revs.length;
+        await this.update('pgs', d.pgId, { averageRating: Math.round(avg * 10) / 10, reviewCount: revs.length });
+        return rid;
+    },
+    async getPGReviews(pid) { return this.getAll('reviews', [['pgId', '==', pid]]); },
+    async getActiveAlerts() { return this.getAll('alerts', [['active', '==', true]]); },
+};
+
+// ---------- Auth ----------
+let currentUser = null;
+const Auth = {
+    getCurrentUser() { return currentUser; },
+    isLoggedIn() { return currentUser !== null; },
+    getRole() { return currentUser ? currentUser.role : null; },
+    async register(email, pw, name, role) {
+        try {
+            const cred = await auth.createUserWithEmailAndPassword(email, pw);
+            await cred.user.updateProfile({ displayName: name });
+            await DB.createUser(cred.user.uid, { name, email, role });
+            currentUser = { uid: cred.user.uid, name, email, role };
+            return { success: true, user: currentUser };
+        } catch (e) { return { success: false, error: this._err(e.code) }; }
+    },
+    async login(email, pw) {
+        try {
+            const cred = await auth.signInWithEmailAndPassword(email, pw);
+            const ud = await DB.getUser(cred.user.uid);
+            currentUser = ud ? { uid: cred.user.uid, ...ud } : { uid: cred.user.uid, name: cred.user.displayName || 'User', email, role: 'student' };
+            return { success: true, user: currentUser };
+        } catch (e) { return { success: false, error: this._err(e.code || 'unknown') }; }
+    },
+    async logout() { await auth.signOut(); currentUser = null; },
+    getDashboardRoute(role) {
+        return role === 'owner' ? '#/owner/dashboard' : role === 'admin' ? '#/admin/dashboard' : '#/student/dashboard';
+    },
+    _err(c) {
+        const m = { 'auth/email-already-in-use': 'Email already registered.', 'auth/invalid-email': 'Invalid email.', 'auth/weak-password': 'Password too short (min 6).', 'auth/user-not-found': 'No account found.', 'auth/wrong-password': 'Wrong password.', 'auth/too-many-requests': 'Too many attempts.' };
+        return m[c] || 'An error occurred. Please try again.';
+    }
+};
+
+// ---------- Scoring Engine ----------
+const Scoring = {
+    calculateScore(pg, prefs = {}) {
+        const b = this._budget(pg.rent, prefs.maxBudget);
+        const f = this._flood(pg.floodZone);
+        const s = this._safety(pg);
+        const t = this._transport(pg.distances);
+        const sv = this._services(pg.distances);
+        const r = this._review(pg.averageRating, pg.reviewCount);
+        const total = Math.round((b / 100) * 25 + (f / 100) * 20 + (s / 100) * 20 + (t / 100) * 15 + (sv / 100) * 10 + (r / 100) * 10);
+        return { total, breakdown: { budget: b, floodSafety: f, safety: s, transport: t, services: sv, reviews: r } };
+    },
+    _budget(rent, max) { if (!max || !rent) return 50; if (rent <= max * 0.7) return 100; if (rent <= max) return 70; if (rent <= max * 1.2) return 30; return 5; },
+    _flood(z) { return z === 'safe' ? 100 : z === 'moderate' ? 50 : z === 'high' ? 10 : 60; },
+    _safety(pg) { let s = 0; const f = pg.facilities || {}; if (f.cctv) s += 25; if (f.securityGuard) s += 25; if (f.powerBackup) s += 25; if (f.waterSupply) s += 25; return s; },
+    _transport(d) { if (!d) return 50; let s = 0; s += d.busStop !== undefined ? (d.busStop <= 0.3 ? 50 : d.busStop <= 1 ? 25 : 5) : 25; s += d.metro !== undefined ? (d.metro <= 0.5 ? 50 : d.metro <= 1 ? 35 : 10) : 25; return s; },
+    _services(d) { if (!d) return 50; let s = 0, c = 0; if (d.hospital !== undefined) { c++; s += d.hospital <= 1 ? 80 : 40; } if (d.grocery !== undefined) { c++; s += d.grocery <= 0.5 ? 80 : 40; } if (d.police !== undefined) { c++; s += d.police <= 2 ? 80 : 30; } return c ? Math.round(s / c) : 50; },
+    _review(avg, cnt) { if (!cnt) return 50; return Math.round((avg / 5) * 100); },
+    getScoreClass(s) { return s >= 70 ? 'score-high' : s >= 40 ? 'score-medium' : 'score-low'; },
+    getScoreLabel(s) { return s >= 80 ? 'Excellent' : s >= 70 ? 'Great' : s >= 55 ? 'Good' : s >= 40 ? 'Fair' : 'Below Avg'; },
+    rankPGs(pgs, prefs = {}) { return pgs.map(pg => ({ ...pg, score: this.calculateScore(pg, prefs) })).sort((a, b) => b.score.total - a.score.total); }
+};
+
+// ---------- Helpers ----------
+const AREAS = ['Tambaram', 'Velachery', 'Chrompet', 'Adyar', 'T. Nagar', 'Anna Nagar', 'Guindy', 'Porur', 'Sholinganallur', 'OMR', 'Thiruvanmiyur', 'Nungambakkam', 'Egmore', 'Kodambakkam', 'Vadapalani', 'Ashok Nagar', 'Perungudi', 'Medavakkam', 'Pallavaram', 'Thoraipakkam', 'Mylapore', 'Besant Nagar', 'Perambur', 'Ambattur'];
+
+function stars(r) { let h = ''; for (let i = 1; i <= 5; i++) h += `<i class="fas fa-star" style="color:${i <= Math.round(r) ? 'var(--clr-amber)' : 'var(--clr-text-muted)'}"></i>`; return h; }
+function floodBadge(z) { return z === 'safe' ? 'badge-success' : z === 'moderate' ? 'badge-warning' : 'badge-danger'; }
+function statusBadge(s) { return s === 'accepted' ? 'badge-success' : s === 'rejected' ? 'badge-danger' : 'badge-warning'; }
+function featureTag(label, icon, on) { return `<span class="tag" style="background:${on ? 'var(--clr-success-bg)' : 'var(--clr-bg-tertiary)'};color:${on ? 'var(--clr-success)' : 'var(--clr-text-muted)'}"><i class="fas ${icon}"></i> ${label}</span>`; }
+
+function pgCard(pg) {
+    const sc = Scoring.getScoreClass(pg.score.total);
+    const cl = JSON.parse(localStorage.getItem('compareList') || '[]');
+    const inC = cl.includes(pg.id);
+    return `<div class="pg-card" onclick="window.location.hash='#/pg/${pg.id}'">
+    <div class="pg-card-image"><i class="fas fa-building"></i><div class="pg-card-badge"><span class="badge ${floodBadge(pg.floodZone)}"><i class="fas fa-water"></i> ${pg.floodZone || 'N/A'}</span></div></div>
+    <div class="pg-card-body"><div class="pg-card-title">${pg.name}</div><div class="pg-card-area"><i class="fas fa-map-marker-alt"></i> ${pg.area}</div>
+    <div class="pg-card-meta">${pg.facilities?.wifi ? '<span class="tag"><i class="fas fa-wifi"></i> WiFi</span>' : ''}${pg.facilities?.ac ? '<span class="tag"><i class="fas fa-snowflake"></i> AC</span>' : ''}${pg.facilities?.food ? '<span class="tag"><i class="fas fa-utensils"></i> Food</span>' : ''}</div>
+    <div class="pg-card-price">₹${(pg.rent || 0).toLocaleString()}<span>/month</span></div></div>
+    <div class="pg-card-footer"><div class="pg-card-score"><div class="score-circle ${sc}">${pg.score.total}</div><span>${Scoring.getScoreLabel(pg.score.total)}</span></div>
+    <button class="btn btn-ghost btn-sm compare-toggle" data-id="${pg.id}" onclick="event.stopPropagation();toggleCompare('${pg.id}')"><i class="fas fa-${inC ? 'check-circle' : 'plus-circle'}"></i></button></div></div>`;
+}
+
+function toggleCompare(id) {
+    let cl = JSON.parse(localStorage.getItem('compareList') || '[]');
+    const idx = cl.indexOf(id);
+    if (idx > -1) cl.splice(idx, 1); else { if (cl.length >= 3) { showToast('Max 3 PGs', 'warning'); return; } cl.push(id); }
+    localStorage.setItem('compareList', JSON.stringify(cl));
+    const cnt = document.getElementById('compare-count');
+    if (cnt) cnt.textContent = cl.length;
+    // Re-render search results if on search page
+    if (typeof renderSearchResults === 'function') renderSearchResults();
+}
+
+// ---------- Router ----------
+const routes = {};
+let currentPage = null;
+
+function registerRoute(path, page, opts = {}) { routes[path] = { page, ...opts }; }
+
+function matchRoute(path) {
+    if (routes[path]) return [path, {}];
+    for (const rp of Object.keys(routes)) {
+        const rParts = rp.split('/'), pParts = path.split('/');
+        if (rParts.length !== pParts.length) continue;
+        const params = {}; let match = true;
+        for (let i = 0; i < rParts.length; i++) {
+            if (rParts[i].startsWith(':')) params[rParts[i].slice(1)] = pParts[i];
+            else if (rParts[i] !== pParts[i]) { match = false; break; }
+        }
+        if (match) return [rp, params];
+    }
+    return [null, {}];
+}
+
+async function navigateTo(hash) {
+    const path = hash.replace('#', '') || '/';
+    const [routePath, params] = matchRoute(path);
+    const route = routes[routePath];
+    const appEl = document.getElementById('app');
+
+    if (!route) {
+        appEl.innerHTML = `<div class="page-container"><div class="empty-state"><i class="fas fa-compass empty-state-icon"></i><h3 class="empty-state-title">Page Not Found</h3><a href="#/" class="btn btn-primary">Go Home</a></div></div>`;
+        return;
+    }
+
+    if (route.roles) {
+        if (!Auth.isLoggedIn()) { window.location.hash = '#/login'; return; }
+        if (!route.roles.includes(Auth.getRole())) { window.location.hash = Auth.getDashboardRoute(Auth.getRole()); return; }
+    }
+    if (route.requiresAuth && !Auth.isLoggedIn()) { window.location.hash = '#/login'; return; }
+
+    try {
+        const html = route.page.render(params);
+        appEl.innerHTML = html;
+        if (route.page.afterRender) await route.page.afterRender(params);
+        updateActiveLinks(hash);
+        window.scrollTo(0, 0);
+    } catch (e) {
+        console.error('Route error:', e);
+        appEl.innerHTML = `<div class="page-container"><div class="empty-state"><i class="fas fa-exclamation-triangle empty-state-icon"></i><h3 class="empty-state-title">Error</h3><p class="empty-state-text">${e.message}</p><a href="#/" class="btn btn-primary">Go Home</a></div></div>`;
+    }
+}
+
+function updateActiveLinks(hash) {
+    document.querySelectorAll('.navbar-link').forEach(l => {
+        l.classList.toggle('active', l.getAttribute('href') === hash);
+    });
+}
+
+// ---------- Navbar Update ----------
+function updateNavbar() {
+    const user = Auth.getCurrentUser();
+    const authDiv = document.getElementById('nav-auth-links');
+    if (!authDiv) return;
+    if (user) {
+        const dashRoute = Auth.getDashboardRoute(user.role);
+        authDiv.innerHTML = `
+      <a href="${dashRoute}" class="navbar-link"><i class="fas fa-tachometer-alt"></i> Dashboard</a>
+      <div class="navbar-user" onclick="Auth.logout().then(()=>{window.location.hash='#/';updateNavbar();showToast('Logged out','info')})">
+        <div class="avatar" style="width:32px;height:32px;font-size:var(--fs-xs)">${user.name[0]}</div>
+        <div><div class="navbar-user-name">${user.name}</div><div class="navbar-user-role">${user.role}</div></div>
+      </div>`;
+    } else {
+        authDiv.innerHTML = `<a href="#/login" class="navbar-link"><i class="fas fa-sign-in-alt"></i> Login</a><a href="#/register" class="btn btn-primary btn-sm" style="margin-left:var(--sp-2)"><i class="fas fa-user-plus"></i> Sign Up</a>`;
+    }
+}
+
+// ---------- Route Registration ----------
+function registerAllRoutes() {
+    registerRoute('/', HomePage);
+    registerRoute('/login', LoginPage);
+    registerRoute('/register', RegisterPage);
+    registerRoute('/search', SearchPage);
+    registerRoute('/compare', ComparePage);
+    registerRoute('/pg/:id', PGDetailPage);
+    registerRoute('/student/dashboard', StudentDashboard, { requiresAuth: true, roles: ['student'] });
+    registerRoute('/student/bookings', BookingStatusPage, { requiresAuth: true, roles: ['student'] });
+    registerRoute('/owner/dashboard', OwnerDashboard, { requiresAuth: true, roles: ['owner'] });
+    registerRoute('/owner/add-pg', OwnerAddPG, { requiresAuth: true, roles: ['owner'] });
+    registerRoute('/owner/bookings', OwnerBookings, { requiresAuth: true, roles: ['owner'] });
+    registerRoute('/admin/dashboard', AdminDashboard, { requiresAuth: true, roles: ['admin'] });
+    registerRoute('/admin/verify', AdminVerify, { requiresAuth: true, roles: ['admin'] });
+    registerRoute('/admin/alerts', AdminAlerts, { requiresAuth: true, roles: ['admin'] });
+    registerRoute('/admin/flood', AdminFlood, { requiresAuth: true, roles: ['admin'] });
+}
+
+// ---------- Mobile Menu ----------
+function setupMobileMenu() {
+    const btn = document.getElementById('mobile-menu-btn');
+    const menu = document.getElementById('navbar-menu');
+    if (btn && menu) {
+        btn.addEventListener('click', () => {
+            menu.classList.toggle('active');
+            btn.querySelector('i').classList.toggle('fa-bars');
+            btn.querySelector('i').classList.toggle('fa-times');
+        });
+        menu.addEventListener('click', (e) => {
+            if (e.target.closest('[data-link]')) {
+                menu.classList.remove('active');
+                btn.querySelector('i').classList.add('fa-bars');
+                btn.querySelector('i').classList.remove('fa-times');
+            }
+        });
+    }
+}
+
+// ---------- App Init ----------
+document.addEventListener('DOMContentLoaded', () => {
+    registerAllRoutes();
+    setupMobileMenu();
+
+    // Auth state listener
+    auth.onAuthStateChanged(async (user) => {
+        if (user) {
+            try {
+                const ud = await DB.getUser(user.uid);
+                currentUser = ud ? { uid: user.uid, ...ud } : { uid: user.uid, name: user.displayName || 'User', email: user.email, role: 'student' };
+            } catch (e) {
+                currentUser = { uid: user.uid, name: user.displayName || 'User', email: user.email, role: 'student' };
+            }
+        } else {
+            currentUser = null;
+        }
+        updateNavbar();
+        navigateTo(window.location.hash || '#/');
+    });
+
+    // Hash change listener
+    window.addEventListener('hashchange', () => {
+        navigateTo(window.location.hash);
+    });
+
+    // Navbar scroll effect
+    window.addEventListener('scroll', () => {
+        const navbar = document.getElementById('navbar');
+        if (navbar) navbar.classList.toggle('scrolled', window.scrollY > 50);
+    });
+});
